@@ -42,6 +42,31 @@ namespace QscQsys
     }
 
     /// <summary>
+    /// A message received from a Core, before the library parses it. Set Handled to stop the library parsing it,
+    /// for example for the response to a request sent with QsysCore.SendRaw.
+    /// </summary>
+    public sealed class QsysRawResponseEventArgs : EventArgs
+    {
+        private readonly bool _fromPrimary;
+        private readonly string _response;
+
+        public QsysRawResponseEventArgs(bool fromPrimary, string response)
+        {
+            _fromPrimary = fromPrimary;
+            _response = response;
+        }
+
+        /// <summary>True when the message came from the primary Core, false from the backup.</summary>
+        public bool FromPrimary { get { return _fromPrimary; } }
+
+        /// <summary>One JSON-RPC message, without its null terminator.</summary>
+        public string Response { get { return _response; } }
+
+        /// <summary>Set true when the message has been dealt with and the library should not parse it.</summary>
+        public bool Handled { get; set; }
+    }
+
+    /// <summary>
     /// Used only for internal methods.
     /// </summary>
     public sealed class QsysInternalEventsArgs : EventArgs

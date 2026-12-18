@@ -48,6 +48,12 @@ namespace QscQsys
         public BackupIsActive OnBackupIsActive { get; set; }
         public SendingCommand OnSendingCommand { get; set; }
 
+        /// <summary>
+        /// Raised for every message from either Core before the library parses it. Lets S#Pro code use QRC methods
+        /// the library does not wrap (Component.GetComponents, Component.GetControls, StatusGet, Snapshot.Load...).
+        /// </summary>
+        public event EventHandler<QsysRawResponseEventArgs> OnRawResponse;
+
         #endregion
 
         private readonly CrestronQueue<string> _commandQueue = new CrestronQueue<string>(1000);
@@ -376,6 +382,11 @@ namespace QscQsys
 
             var addComponent = QscQsys.AddComponentToChangeGroup.Instantiate(component.ToComponentSubscribeControls());
             Enqueue(JsonConvert.SerializeObject(addComponent));
+
+            // A component added after initialization (e.g. found by reading the design) still needs the
+            // change group polled when none existed at initialization. StartAutoPoll only sends once.
+            if (_isInitialized)
+                StartAutoPoll();
         }
 
         private void AddControlToChangeGroup(NamedControl control)
@@ -785,6 +796,14 @@ namespace QscQsys
             {
                 if (returnString.Length <= 0) return;
 
+                var rawHandler = OnRawResponse;
+                if (rawHandler != null)
+                {
+                    var rawArgs = new QsysRawResponseEventArgs(primaryCore, returnString);
+                    rawHandler(this, rawArgs);
+                    if (rawArgs.Handled) return;
+                }
+
                 if (returnString.Contains("Changes") && !returnString.Contains("\"Changes\":[]"))
                 {
                     var response = JObject.Parse(returnString);
@@ -906,7 +925,7 @@ namespace QscQsys
                         _waitForConnection.Reset(5000);
                     }
                 }
-                else if (returnString.Contains("error"))
+                else if (returnString.Contains("error") && JObject.Parse(returnString)["error"] != null)
                 {
                     var response = JObject.Parse(returnString);
 
@@ -982,6 +1001,17 @@ namespace QscQsys
         #endregion
 
         #region Command Queue
+
+        /// <summary>
+        /// Queues a QRC JSON-RPC request (without the null terminator) to the active Core. Give it an id the library
+        /// does not use, e.g. "myapp-1", and pick the response up with OnRawResponse.
+        /// </summary>
+        public void SendRaw(string json)
+        {
+            if (!string.IsNullOrEmpty(json))
+                Enqueue(json);
+        }
+
         internal void Enqueue(string data)
         {
             if (data.Length > 0)
